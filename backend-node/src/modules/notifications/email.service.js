@@ -30,7 +30,11 @@ export { MASCOT_BASE64 };
 
 const DEFAULT_PUBLIC_ORIGIN = 'https://campussave-rouge.vercel.app';
 const HTTPS_TIMEOUT_MS = 8000;
-const SMTP_TIMEOUT_MS = 5000;
+const SMTP_TIMEOUT_MS = 10000;
+
+export function normalizeMailPass(rawValue) {
+  return String(rawValue ?? '').replace(/[\s"']+/g, '');
+}
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -45,7 +49,7 @@ export function getEmailProviderStatus(config = env) {
   const webhookUrl = (config?.MAIL_WEBHOOK_URL ?? env.MAIL_WEBHOOK_URL ?? '').trim();
   const brevoApiKey = (config?.BREVO_API_KEY ?? env.BREVO_API_KEY ?? '').trim();
   const mailUser = (config?.MAIL_USER ?? env.MAIL_USER ?? '').trim();
-  const mailPass = (config?.MAIL_PASS ?? env.MAIL_PASS ?? '').replace(/\s+/g, '');
+  const mailPass = normalizeMailPass(config?.MAIL_PASS ?? env.MAIL_PASS ?? '');
 
   const hasWebhook = Boolean(webhookUrl);
   const hasBrevo = Boolean(brevoApiKey);
@@ -369,7 +373,7 @@ export const emailService = {
     const webhookSecret = (config?.MAIL_WEBHOOK_SECRET ?? env.MAIL_WEBHOOK_SECRET ?? '').trim();
     const brevoApiKey = (config?.BREVO_API_KEY ?? env.BREVO_API_KEY ?? '').trim();
     const mailUser = (config?.MAIL_USER ?? env.MAIL_USER ?? '').trim();
-    const mailPass = (config?.MAIL_PASS ?? env.MAIL_PASS ?? '').replace(/\s+/g, '');
+    const mailPass = normalizeMailPass(config?.MAIL_PASS ?? env.MAIL_PASS ?? '');
     const fromName = (config?.MAIL_FROM_NAME ?? env.MAIL_FROM_NAME ?? 'CampusSave ESSECT').trim() || 'CampusSave ESSECT';
     const fromEmail = (config?.MAIL_FROM_EMAIL ?? env.MAIL_FROM_EMAIL ?? mailUser).trim();
 
@@ -494,61 +498,99 @@ export const emailService = {
       }
     }
 
-    // Tier 3: Local Dev SMTP Fallback (only when neither Tier 1 nor Tier 2 is set, with strict 5s timeouts)
-    if (!webhookUrl && !brevoApiKey && ((mailUser && mailPass) || transportFactory)) {
+    // Tier 3: SMTP Fallback (automatic cascade after Tier 1/2 failures, forcing IPv4 + 587->465 retry)
+    if ((mailUser && mailPass) || transportFactory) {
       lastProvider = 'smtp';
-      try {
-        const transporter = transportFactory
-          ? transportFactory({ mailUser, mailPass })
-          : nodemailer.createTransport({
-              host: config?.MAIL_HOST || env.MAIL_HOST || 'smtp.gmail.com',
-              port: Number(config?.MAIL_PORT ?? env.MAIL_PORT) || 587,
-              secure: false,
-              connectionTimeout: SMTP_TIMEOUT_MS,
-              greetingTimeout: SMTP_TIMEOUT_MS,
-              socketTimeout: SMTP_TIMEOUT_MS,
-              auth: {
-                user: mailUser,
-                pass: mailPass,
-              },
-              tls: {
-                rejectUnauthorized: false,
-              },
-            });
+      const smtpHost = (config?.MAIL_HOST || env.MAIL_HOST || 'smtp.gmail.com').trim();
+      const configuredPort = Number(config?.MAIL_PORT ?? env.MAIL_PORT) || 587;
+      const attemptPorts = configuredPort === 465 ? [465] : [configuredPort, 465];
 
-        const info = await transporter.sendMail({
-          from: `"${fromName}" <${fromEmail || mailUser}>`,
-          to: toEmail,
-          subject,
-          text,
-          html,
-          ...(MASCOT_BASE64
-            ? {
-                attachments: [
-                  {
-                    filename: 'mascot.png',
-                    content: Buffer.from(MASCOT_BASE64, 'base64'),
-                    cid: 'mascot',
-                  },
-                ],
-              }
-            : {}),
-        });
+      const mailPayload = {
+        from: `"${fromName}" <${fromEmail || mailUser}>`,
+        to: toEmail,
+        subject,
+        text,
+        html,
+        ...(MASCOT_BASE64
+          ? {
+              attachments: [
+                {
+                  filename: 'mascot.png',
+                  content: Buffer.from(MASCOT_BASE64, 'base64'),
+                  cid: 'mascot',
+                },
+              ],
+            }
+          : {}),
+      };
 
-        logger.info({ orderId, toEmail, provider: 'smtp', messageId: info?.messageId }, 'Receipt email sent via SMTP');
-        return { sent: true, simulated: false, provider: 'smtp', toEmail, messageId: info?.messageId };
-      } catch (err) {
-        const rawErr = err?.message || String(err || '');
-        const code = err?.code || '';
-        const isBlocked =
-          code === 'ETIMEDOUT' ||
-          code === 'ECONNREFUSED' ||
-          code === 'ESOCKET' ||
-          /timeout|ETIMEDOUT|ECONNREFUSED/i.test(rawErr);
-        const friendlyErr = isBlocked ? 'SMTP_BLOCKED_ON_HOST_USE_PORT_443_WEBHOOK_OR_BREVO' : rawErr;
-        logger.warn({ orderId, toEmail, err: friendlyErr, rawErr }, 'Tier 3 SMTP mail failed');
-        return { sent: false, simulated: false, provider: 'smtp', toEmail, error: friendlyErr };
+      let smtpLastErr = null;
+      for (const port of attemptPorts) {
+        const isSslPort = port === 465;
+        const transportOptions = {
+          host: smtpHost,
+          port,
+          secure: isSslPort,
+          ...(isSslPort ? {} : { requireTLS: true }),
+          family: 4,
+          connectionTimeout: SMTP_TIMEOUT_MS,
+          greetingTimeout: SMTP_TIMEOUT_MS,
+          socketTimeout: SMTP_TIMEOUT_MS,
+          auth: {
+            user: mailUser,
+            pass: mailPass,
+          },
+          tls: {
+            rejectUnauthorized: false,
+          },
+        };
+
+        try {
+          const transporter = transportFactory
+            ? transportFactory({ mailUser, mailPass, ...transportOptions })
+            : nodemailer.createTransport(transportOptions);
+
+          const info = await transporter.sendMail(mailPayload);
+
+          logger.info(
+            { orderId, toEmail, provider: 'smtp', port, messageId: info?.messageId },
+            'Receipt email sent via SMTP'
+          );
+          return {
+            sent: true,
+            simulated: false,
+            provider: 'smtp',
+            port,
+            toEmail,
+            messageId: info?.messageId,
+          };
+        } catch (err) {
+          smtpLastErr = err;
+          logger.warn(
+            { orderId, toEmail, port, code: err?.code, err: err?.message || String(err || '') },
+            'Tier 3 SMTP attempt failed'
+          );
+        }
       }
+
+      const rawErr = smtpLastErr?.message || String(smtpLastErr || '');
+      const code = smtpLastErr?.code || '';
+      const isBlocked =
+        code === 'ETIMEDOUT' ||
+        code === 'ECONNREFUSED' ||
+        code === 'ESOCKET' ||
+        /timeout|ETIMEDOUT|ECONNREFUSED/i.test(rawErr);
+      const friendlyErr = isBlocked ? 'SMTP_BLOCKED_ON_HOST_USE_PORT_443_WEBHOOK_OR_BREVO' : rawErr;
+      lastError = friendlyErr;
+      lastErrorDetail = rawErr && rawErr !== friendlyErr ? rawErr.slice(0, 200) : lastErrorDetail;
+      logger.warn({ orderId, toEmail, err: friendlyErr, rawErr }, 'Tier 3 SMTP mail failed');
+      return {
+        sent: false,
+        simulated: false,
+        provider: 'smtp',
+        toEmail,
+        error: friendlyErr,
+      };
     }
 
     if (lastError) {

@@ -226,7 +226,7 @@ describe('Service Reçu E-mail Griddle (SMTP Gmail & Résolution Dynamique)', ()
       config: {
         NODE_ENV: 'production',
         MAIL_USER: ' campussave@gmail.com ',
-        MAIL_PASS: ' abcd efgh ijkl mnop ',
+        MAIL_PASS: ' "abcd efgh" \'ijkl\' mnop ',
       },
       transportFactory: (authInfo) => {
         receivedAuth = authInfo;
@@ -235,6 +235,76 @@ describe('Service Reçu E-mail Griddle (SMTP Gmail & Résolution Dynamique)', ()
     });
     assert.equal(receivedAuth?.mailUser, 'campussave@gmail.com');
     assert.equal(receivedAuth?.mailPass, 'abcdefghijklmnop');
+    assert.equal(receivedAuth?.family, 4);
+    assert.equal(receivedAuth?.port, 587);
+    assert.equal(receivedAuth?.secure, false);
+    assert.equal(receivedAuth?.requireTLS, true);
+    assert.equal(receivedAuth?.connectionTimeout, 10000);
+    assert.equal(receivedAuth?.greetingTimeout, 10000);
+    assert.equal(receivedAuth?.socketTimeout, 10000);
+  });
+
+  test('Tier 3 SMTP réessaie automatiquement sur le port 465 (secure: true, family: 4) si le port 587 échoue', async () => {
+    const attempts = [];
+    const res = await sendOrderReceiptEmail({
+      order: sampleOrder,
+      student: { email: 'yassine@essect.u-tunis.tn' },
+      config: {
+        NODE_ENV: 'production',
+        MAIL_USER: 'campussave@gmail.com',
+        MAIL_PASS: 'abcdefghijklmnop',
+        MAIL_PORT: 587,
+      },
+      transportFactory: (opts) => {
+        attempts.push({ port: opts.port, secure: opts.secure, family: opts.family, requireTLS: opts.requireTLS });
+        return {
+          async sendMail() {
+            if (opts.port === 587) {
+              const err = new Error('STARTTLS handshake failed');
+              err.code = 'ESOCKET';
+              throw err;
+            }
+            return { messageId: 'smtp-465-ok' };
+          },
+        };
+      },
+    });
+
+    assert.equal(res.sent, true);
+    assert.equal(res.provider, 'smtp');
+    assert.equal(res.port, 465);
+    assert.equal(attempts.length, 2);
+    assert.deepEqual(attempts[0], { port: 587, secure: false, family: 4, requireTLS: true });
+    assert.deepEqual(attempts[1], { port: 465, secure: true, family: 4, requireTLS: undefined });
+  });
+
+  test('Cascade automatique Tier 1 -> Tier 2 -> Tier 3 : si Webhook et Brevo échouent, SMTP prend le relais', async () => {
+    const tierOrder = [];
+    const res = await sendOrderReceiptEmail({
+      order: sampleOrder,
+      student: { email: 'yassine@essect.u-tunis.tn' },
+      config: {
+        NODE_ENV: 'production',
+        MAIL_WEBHOOK_URL: 'https://script.google.com/macros/s/broken/exec',
+        BREVO_API_KEY: 'xkeysib-broken',
+        MAIL_USER: 'campussave@gmail.com',
+        MAIL_PASS: 'abcdefghijklmnop',
+      },
+      fetchImpl: async (url) => {
+        tierOrder.push(url.includes('brevo') ? 'brevo' : 'webhook');
+        return new Response('down', { status: 503 });
+      },
+      transportFactory: (opts) => ({
+        async sendMail() {
+          tierOrder.push(`smtp:${opts.port}`);
+          return { messageId: 'cascade-smtp-ok' };
+        },
+      }),
+    });
+
+    assert.equal(res.sent, true);
+    assert.equal(res.provider, 'smtp');
+    assert.deepEqual(tierOrder, ['webhook', 'brevo', 'smtp:587']);
   });
 
   test('Apps Script retournant une page HTML Google Login renvoie APPS_SCRIPT_NOT_PUBLIC_OR_HTML_RESPONSE et SMTP ETIMEDOUT renvoie un diagnostic explicite', async () => {

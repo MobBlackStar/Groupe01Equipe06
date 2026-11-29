@@ -3,10 +3,15 @@
 // 🎯 À retenir pour la soutenance : "Nous validons nos variables d'environnement avec Zod dès le démarrage pour appliquer le principe du 'fail-fast' et prévenir toute erreur de configuration silencieuse."
 // Module : Architecture & Infrastructure
 
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import dotenv from 'dotenv';
 
-dotenv.config();
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const backendEnvPath = resolve(__dirname, '../../.env');
+dotenv.config(existsSync(backendEnvPath) ? { path: backendEnvPath } : undefined);
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
