@@ -11,6 +11,7 @@ import { env } from '../../config/env.js';
 import { logger } from '../../utils/logger.js';
 import { formatTND } from '../../../../shared/money.js';
 import { normalizeOrderItems } from '../../../../shared/orders.js';
+import { buildEmailQrPayload, renderQrImageBuffer } from '../tickets/tickets.service.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 let MASCOT_BASE64 = '';
@@ -29,8 +30,26 @@ for (const relPath of [
 export { MASCOT_BASE64 };
 
 const DEFAULT_PUBLIC_ORIGIN = 'https://campussave-rouge.vercel.app';
+const DEFAULT_PUBLIC_API_ORIGIN = 'https://campussave.onrender.com';
 const HTTPS_TIMEOUT_MS = 8000;
 const SMTP_TIMEOUT_MS = 10000;
+
+export function resolvePublicApiBase(publicBaseUrl = env.PUBLIC_BASE_URL) {
+  const candidate = typeof publicBaseUrl === 'string' ? publicBaseUrl.trim() : '';
+  const origin = candidate && !candidate.includes('localhost') && !candidate.includes('127.0.0.1')
+    ? candidate.replace(/\/+$/, '')
+    : DEFAULT_PUBLIC_API_ORIGIN;
+  return origin.endsWith('/api/v1') ? origin : `${origin}/api/v1`;
+}
+
+export function buildOrderQrImageUrl(order, config = env) {
+  const qrPayload = buildEmailQrPayload(order, config?.QR_SECRET);
+  const publicApiBase = resolvePublicApiBase(config?.PUBLIC_BASE_URL ?? env.PUBLIC_BASE_URL);
+  return {
+    qrPayload,
+    qrImageUrl: `${publicApiBase}/tickets/qr-image?payload=${encodeURIComponent(qrPayload)}`,
+  };
+}
 
 export function normalizeMailPass(rawValue) {
   return String(rawValue ?? '').replace(/[\s"']+/g, '');
@@ -156,12 +175,13 @@ export function buildOrderReceiptText({ order, student, merchant, overrideEmail 
   ].join('\n');
 }
 
-export function buildOrderReceiptHtml({ order, student, merchant, overrideEmail }) {
+export function buildOrderReceiptHtml({ order, student, merchant, overrideEmail, qrImgSrc }) {
   const { studentName } = resolveReceiptRecipient({ order, student, overrideEmail });
 
   const orderId = order?.orderId || order?.id || '';
   const orderCode = order?.orderCode || orderId || 'CS-CAMPUSSAVE';
   const paymentRef = order?.payment?.paymentRef || 'KONNECT-TEST';
+  const resolvedQrSrc = qrImgSrc || buildOrderQrImageUrl(order).qrImageUrl;
   const merchantName =
     merchant?.name ||
     order?.merchantSnapshot?.name ||
@@ -327,8 +347,11 @@ export function buildOrderReceiptHtml({ order, student, merchant, overrideEmail 
                     <div style="font-family:'Courier New',Courier,monospace;font-size:18px;font-weight:900;color:#111111;letter-spacing:1px;">
                       CODE DE RETRAIT : #${escapeHtml(orderCode)}
                     </div>
+                    <div style="margin:14px auto;text-align:center;">
+                      <img src="${escapeHtml(resolvedQrSrc)}" alt="QR Code de Retrait" width="180" height="180" style="display:inline-block;border:3px solid #111111;border-radius:12px;padding:6px;background:#FFFFFF;" />
+                    </div>
                     <div style="font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.5;color:#5E5850;margin-top:8px;">
-                      Ouvrez votre application CampusSave &rarr; Mes Commandes pour présenter votre Living Ticket QR rotatif au comptoir.
+                      Présentez ce QR Code ou ouvrez CampusSave &rarr; Mes Commandes pour votre Living Ticket rotatif au comptoir.
                     </div>
                   </td>
                 </tr>
@@ -389,12 +412,14 @@ export const emailService = {
     }
 
     const publicOrigin = resolvePublicOrigin(config?.WEB_APP_URL ?? env.WEB_APP_URL);
+    const { qrPayload, qrImageUrl } = buildOrderQrImageUrl(order, config);
     const html = buildOrderReceiptHtml({
       order,
       student,
       merchant,
       overrideEmail,
       publicOrigin,
+      qrImgSrc: qrImageUrl,
     });
     const text = buildOrderReceiptText({
       order,
@@ -505,23 +530,45 @@ export const emailService = {
       const configuredPort = Number(config?.MAIL_PORT ?? env.MAIL_PORT) || 587;
       const attemptPorts = configuredPort === 465 ? [465] : [configuredPort, 465];
 
+      let qrBuffer = null;
+      try {
+        qrBuffer = await renderQrImageBuffer(qrPayload);
+      } catch {
+        qrBuffer = null;
+      }
+
+      const smtpHtml = buildOrderReceiptHtml({
+        order,
+        student,
+        merchant,
+        overrideEmail,
+        publicOrigin,
+        qrImgSrc: qrBuffer ? 'cid:qrcode' : qrImageUrl,
+      });
+
+      const attachments = [];
+      if (MASCOT_BASE64) {
+        attachments.push({
+          filename: 'mascot.png',
+          content: Buffer.from(MASCOT_BASE64, 'base64'),
+          cid: 'mascot',
+        });
+      }
+      if (qrBuffer) {
+        attachments.push({
+          filename: 'qrcode.png',
+          content: qrBuffer,
+          cid: 'qrcode',
+        });
+      }
+
       const mailPayload = {
         from: `"${fromName}" <${fromEmail || mailUser}>`,
         to: toEmail,
         subject,
         text,
-        html,
-        ...(MASCOT_BASE64
-          ? {
-              attachments: [
-                {
-                  filename: 'mascot.png',
-                  content: Buffer.from(MASCOT_BASE64, 'base64'),
-                  cid: 'mascot',
-                },
-              ],
-            }
-          : {}),
+        html: smtpHtml,
+        ...(attachments.length > 0 ? { attachments } : {}),
       };
 
       let smtpLastErr = null;

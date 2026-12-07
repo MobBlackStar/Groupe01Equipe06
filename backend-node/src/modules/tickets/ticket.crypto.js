@@ -60,6 +60,25 @@ export function computeWindowCode(ticketKey, orderId, windowIndex) {
 }
 
 /**
+ * Génère le payload QR signé persistant destiné au reçu email (CS2.<orderId>.MAIL.<tag>).
+ */
+export function computeMailQrCode(ticketKey, orderId) {
+  const keyBuf = Buffer.isBuffer(ticketKey)
+    ? ticketKey
+    : (ticketKey.length === 64 && /^[0-9a-fA-F]+$/.test(ticketKey))
+      ? Buffer.from(ticketKey, 'hex')
+      : Buffer.from(ticketKey, 'base64url');
+
+  const message = `CS2|${orderId}|MAIL`;
+  const mac = crypto.createHmac('sha256', keyBuf).update(message).digest();
+  const tag = mac.subarray(0, 16).toString('base64url');
+  return {
+    qrPayload: `CS2.${orderId}.MAIL.${tag}`,
+    tag,
+  };
+}
+
+/**
  * Alias pour computeWindowCode
  */
 export function generateTicketData(ticketKey, orderId, windowIndex) {
@@ -81,6 +100,18 @@ export function verifyQrPayload(qrPayload, ticketKey, nowMs = Date.now()) {
   }
 
   const [, orderId, windowStr, scannedTag] = parts;
+
+  // Support du QR signé embarqué dans l'e-mail de confirmation (valide durant le créneau de retrait sans expiration 30s)
+  if (windowStr === 'MAIL') {
+    const { tag } = computeMailQrCode(ticketKey, orderId);
+    const tagBufA = Buffer.from(scannedTag);
+    const tagBufB = Buffer.from(tag);
+    if (tagBufA.length !== tagBufB.length || !crypto.timingSafeEqual(tagBufA, tagBufB)) {
+      return { valid: false, orderId, reason: 'INVALID_SIGNATURE' };
+    }
+    return { valid: true, orderId, windowIndex: 'MAIL', isMailQr: true };
+  }
+
   const payloadWindow = parseInt(windowStr, 10);
   if (isNaN(payloadWindow)) {
     return { valid: false, orderId, reason: 'INVALID_WINDOW' };

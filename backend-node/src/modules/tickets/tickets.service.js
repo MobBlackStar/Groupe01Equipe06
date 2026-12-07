@@ -4,6 +4,7 @@
 // Module : Cryptographie & Retrait de Commandes
 
 import admin from 'firebase-admin';
+import QRCode from 'qrcode';
 import { db } from '../../config/firebase.js';
 import { env } from '../../config/env.js';
 import { AppError } from '../../utils/AppError.js';
@@ -11,8 +12,33 @@ import { ORDER_STATUS } from '../../../../shared/constants.js';
 import { calculateEcoPoints, getLoyaltyTier, getNextRewardMilestone, evaluateMilestones } from '../../../../shared/loyalty.js';
 import { normalizeOrderItems, getTotalOrderQuantity } from '../../../../shared/orders.js';
 import { getTunisDayKey } from '../../utils/tunisTime.js';
-import { deriveTicketKey, verifyQrPayload, verifyManualCode } from './ticket.crypto.js';
+import { deriveTicketKey, computeMailQrCode, verifyQrPayload, verifyManualCode } from './ticket.crypto.js';
 import { fcmService } from '../notifications/fcm.service.js';
+
+export function buildEmailQrPayload(order, masterSecret) {
+  const orderId = order?.orderId || order?.id || '';
+  if (!orderId || orderId === 'ord-email-test' || !order?.studentId || !order?.merchantId) {
+    return 'CS2.ord-email-test.MAIL.demo';
+  }
+  const ticketKey = deriveTicketKey({
+    secret: masterSecret || env.QR_SECRET,
+    orderId,
+    studentId: order.studentId,
+    merchantId: order.merchantId,
+    nonce: order.ticket?.nonce || order.nonce || '',
+  });
+  return computeMailQrCode(ticketKey, orderId).qrPayload;
+}
+
+export async function renderQrImageBuffer(payload) {
+  return QRCode.toBuffer(String(payload), {
+    type: 'png',
+    errorCorrectionLevel: 'H',
+    width: 240,
+    margin: 2,
+    color: { dark: '#111111', light: '#FFFFFF' },
+  });
+}
 
 export const ticketsService = {
   /**
@@ -269,7 +295,7 @@ export const ticketsService = {
       history.push({
         status: ORDER_STATUS.COMPLETED,
         timestamp: now,
-        note: `Retrait validé avec succès (${method === 'QR' ? 'Scan QR rotatif' : 'Code manuel 6 chiffres'})`,
+        note: `Retrait validé avec succès (${method === 'QR' ? (verifyResult.isMailQr ? 'QR Code E-mail' : 'Scan QR rotatif') : 'Code manuel 6 chiffres'})`,
       });
 
       const orderUpdates = {

@@ -2,7 +2,7 @@
 // 🔄 Comparaison React / Flutter : Le web (AuthContext) et le mobile (auth_service.dart) connectent l'étudiant `student-yassine` et le commerçant `m-baguette` avec des jetons `test-token:` ; ce module relie ces uids aux vraies données.
 // 🎯 À retenir pour la soutenance : "Les jetons de démo sont désactivés par défaut en production (ALLOW_DEMO_TOKENS) ; le repli démo ne concerne QUE les uids de démonstration, jamais un vrai compte."
 
-import { db } from '../config/firebase.js';
+import { db, auth } from '../config/firebase.js';
 import { MERCHANT_STATUS } from '../../../shared/constants.js';
 
 /** Uids des comptes de démonstration (web + mobile). */
@@ -163,4 +163,126 @@ export async function ensureDemoStudent() {
   if (demoStudentReady) return;
   await getOrProvisionDemoUser(DEMO_STUDENT_UID);
   demoStudentReady = true;
+}
+
+/**
+ * Synchronise un compte vers Firebase Authentication et s'assure que le profil Firestore existe
+ * sous BOTH l'UID canonique ET l'UID Firebase Auth réel (si différent).
+ */
+export async function syncFirebaseAuthProfile({ uid, email, password, displayName, role, profileData }) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) return uid;
+
+  let resolvedAuthUid = uid;
+  const hasAdminAuth = typeof auth?.createUser === 'function' && typeof auth?.updateUser === 'function';
+
+  if (hasAdminAuth) {
+    let authRecord = null;
+    if (typeof auth?.getUserByEmail === 'function') {
+      try {
+        authRecord = await auth.getUserByEmail(cleanEmail);
+      } catch {
+        authRecord = null;
+      }
+    }
+    if (!authRecord && typeof auth?.getUser === 'function' && uid) {
+      try {
+        const byUid = await auth.getUser(uid);
+        if (byUid?.email) authRecord = byUid;
+      } catch {
+        authRecord = null;
+      }
+    }
+
+    try {
+      if (authRecord?.uid) {
+        resolvedAuthUid = authRecord.uid;
+        await auth.updateUser(authRecord.uid, {
+          email: cleanEmail,
+          displayName: displayName || authRecord.displayName || cleanEmail.split('@')[0],
+          emailVerified: true,
+          disabled: false,
+          ...(password ? { password } : {}),
+        });
+      } else {
+        const created = await auth.createUser({
+          uid,
+          email: cleanEmail,
+          password: password || 'Essect2026!',
+          displayName: displayName || cleanEmail.split('@')[0],
+          emailVerified: true,
+        });
+        resolvedAuthUid = created?.uid || uid;
+      }
+      if (typeof auth?.setCustomUserClaims === 'function' && role) {
+        await auth.setCustomUserClaims(resolvedAuthUid, { role });
+      }
+    } catch (err) {
+      if (process.env.NODE_ENV !== 'test') {
+        console.warn(`⚠️ Sync Firebase Auth (${cleanEmail}) :`, err?.message || err);
+      }
+    }
+  }
+
+  // Synchronisation Firestore duale si Firebase Auth avait déjà un autre UID pour cet email
+  if (db && profileData && resolvedAuthUid && uid && resolvedAuthUid !== uid) {
+    try {
+      const canonicalSnap = await db.collection('users').doc(uid).get();
+      const canonicalData = canonicalSnap.exists ? canonicalSnap.data() : profileData;
+      await db.collection('users').doc(resolvedAuthUid).set(
+        {
+          ...canonicalData,
+          uid: resolvedAuthUid,
+          email: cleanEmail,
+          role: role || canonicalData?.role || 'STUDENT',
+          status: canonicalData?.status || 'ACTIVE',
+          updatedAt: new Date(),
+        },
+        { merge: true }
+      );
+    } catch {
+      // Tolérant si Firestore indisponible
+    }
+  }
+
+  return resolvedAuthUid;
+}
+
+export async function syncDemoUsersToFirebaseAuth() {
+  const demoSeedSpecs = [
+    { ...KNOWN_DEMO_USERS[DEMO_HANENE_UID], password: process.env.DEMO_HANENE_PASSWORD || 'Essect2026!' },
+    { ...KNOWN_DEMO_USERS[DEMO_STUDENT_UID], password: process.env.DEMO_DEFAULT_PASSWORD || 'Essect2026!' },
+    { ...KNOWN_DEMO_USERS[DEMO_MERCHANT_UID], password: process.env.DEMO_DEFAULT_PASSWORD || 'Essect2026!' },
+    { ...KNOWN_DEMO_USERS[DEMO_ADMIN_UID], password: process.env.DEMO_DEFAULT_PASSWORD || 'Essect2026!' },
+  ];
+
+  const results = [];
+  for (const spec of demoSeedSpecs) {
+    const now = new Date();
+    const profileDoc = {
+      ...spec,
+      createdAt: now,
+      updatedAt: now,
+    };
+    delete profileDoc.password;
+
+    if (db) {
+      try {
+        await db.collection('users').doc(spec.uid).set(profileDoc, { merge: true });
+      } catch {
+        // Ignore si en mode sans DB
+      }
+    }
+
+    const authUid = await syncFirebaseAuthProfile({
+      uid: spec.uid,
+      email: spec.email,
+      password: spec.password,
+      displayName: spec.displayName,
+      role: spec.role,
+      profileData: profileDoc,
+    });
+    results.push({ email: spec.email, uid: spec.uid, authUid });
+  }
+  return results;
 }

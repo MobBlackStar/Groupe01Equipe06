@@ -8,8 +8,22 @@ class Validators {
   );
 
   static final RegExp _phoneRegExp = RegExp(
-    r'^\+216[2-9]\d{7}$',
+    r'^(\+216)?\d{8}$',
   );
+
+  static String? normalizePhone(String? value) {
+    if (value == null) return null;
+    var s = value.replaceAll(RegExp(r'[\s\-().]'), '').trim();
+    if (s.isEmpty || s == '+' || s == '+216' || s == '216') return null;
+    if (s.startsWith('00216')) {
+      s = '+216${s.substring(5)}';
+    } else if (RegExp(r'^216\d{8}$').hasMatch(s)) {
+      s = '+$s';
+    } else if (RegExp(r'^\d{8}$').hasMatch(s)) {
+      s = '+216$s';
+    }
+    return s;
+  }
 
   static String? validateEmail(String? value) {
     if (value == null || value.trim().isEmpty) {
@@ -48,11 +62,12 @@ class Validators {
   }
 
   static String? validatePhone(String? value) {
-    if (value == null || value.trim().isEmpty) {
-      return 'Le numéro de téléphone est obligatoire';
+    final normalized = normalizePhone(value);
+    if (normalized == null) {
+      return null; // Téléphone facultatif à l'inscription
     }
-    if (!_phoneRegExp.hasMatch(value.trim())) {
-      return 'Numéro tunisien invalide (ex: +21698123456)';
+    if (!_phoneRegExp.hasMatch(normalized)) {
+      return 'Numéro tunisien invalide (ex: 22123456 ou +21698123456)';
     }
     return null;
   }

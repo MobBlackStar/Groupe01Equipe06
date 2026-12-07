@@ -6,6 +6,7 @@
 class Endpoints {
   static const String checkAvailability = '/auth/check-availability';
   static const String registerProfile = '/auth/register-profile';
+  static const String mobileLogin = '/auth/mobile-login';
   static const String me = '/users/me';
   static const String fcmToken = '/users/me/fcm-token';
   static const String fcmTest = '/users/me/fcm-test';

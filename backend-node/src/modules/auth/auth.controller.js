@@ -16,4 +16,9 @@ export const authController = {
     const result = await authService.registerProfile(req.user, req.body);
     res.status(201).json(result);
   }),
+
+  mobileLogin: asyncHandler(async (req, res) => {
+    const result = await authService.mobileLogin(req.body || {});
+    res.json(result);
+  }),
 };

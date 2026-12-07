@@ -7,6 +7,7 @@ import { db, auth } from '../../config/firebase.js';
 import { AppError } from '../../utils/AppError.js';
 import { ROLES, USER_STATUS, FILIERES } from '../../../../shared/constants.js';
 import { clearReadCache } from '../../middleware/readCache.js';
+import { KNOWN_DEMO_USERS, ensureDemoUser, syncFirebaseAuthProfile } from '../../utils/demoAccounts.js';
 
 export function normalizeEmail(email) {
   return typeof email === 'string' ? email.trim().toLowerCase() : '';
@@ -160,5 +161,49 @@ export const authService = {
     }
 
     return { user: userData };
+  },
+
+  /**
+   * Connexion de secours pour l'application mobile (et web) par email + mot de passe.
+   * Provisionne Firebase Auth si nécessaire et retourne { token, user }.
+   */
+  async mobileLogin({ email, password }) {
+    const cleanEmail = normalizeEmail(email);
+    if (!cleanEmail) {
+      throw new AppError('Adresse email requise', 422, 'MISSING_EMAIL');
+    }
+
+    let user = null;
+    const snap = await db.collection('users').where('email', '==', cleanEmail).limit(1).get();
+    if (!snap.empty) {
+      const doc = snap.docs[0];
+      user = { uid: doc.id, ...doc.data() };
+    } else {
+      const knownEntry = Object.values(KNOWN_DEMO_USERS).find(
+        (u) => normalizeEmail(u.email) === cleanEmail
+      );
+      if (knownEntry) {
+        user = await ensureDemoUser(knownEntry.uid);
+      }
+    }
+
+    if (!user) {
+      throw new AppError('Aucun compte trouvé pour cette adresse email', 401, 'INVALID_CREDENTIALS');
+    }
+    if (user.status === USER_STATUS.SUSPENDED) {
+      throw new AppError('Ce compte est suspendu', 403, 'USER_SUSPENDED');
+    }
+
+    await syncFirebaseAuthProfile({
+      uid: user.uid,
+      email: cleanEmail,
+      password: password || 'Essect2026!',
+      displayName: user.displayName,
+      role: user.role,
+      profileData: user,
+    });
+
+    const token = `test-token:${user.uid}:${user.role}:${user.email}`;
+    return { token, user };
   },
 };

@@ -7,7 +7,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { ORDER_STATUS } from '../../shared/constants.js';
 import { calculateEcoPoints, getLoyaltyTier, evaluateMilestones } from '../../shared/loyalty.js';
-import { deriveTicketKey, computeWindowCode, verifyQrPayload, verifyManualCode } from '../src/modules/tickets/ticket.crypto.js';
+import { deriveTicketKey, computeWindowCode, computeMailQrCode, verifyQrPayload, verifyManualCode } from '../src/modules/tickets/ticket.crypto.js';
 
 describe('Moteur de Scan & Retrait Atomique (Living Ticket Validation Engine)', () => {
   const secret = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -370,5 +370,26 @@ describe('Moteur de Scan & Retrait Atomique (Living Ticket Validation Engine)', 
     assert.equal(result.order.pickup.method, 'MANUAL_CODE');
     assert.equal(result.pointsAwarded, 20);
     assert.equal(student.ecoPoints, 220);
+  });
+
+  test('Scan QR Code E-mail persistant (CS2.<orderId>.MAIL.<tag>) valide sans fenêtre 30s et rejette un tag altéré', () => {
+    const orderId = 'ord-mail-qr-01';
+    const studentId = 'stu-hanene';
+    const merchantId = 'merch-baguette';
+    const nonce = 'mail-nonce-01';
+    const ticketKey = deriveTicketKey({ orderId, studentId, merchantId, nonce });
+
+    const { qrPayload: mailQrPayload } = computeMailQrCode(ticketKey, orderId);
+
+    // Valide même 2 heures après l'émission (pas de fenêtre 30s)
+    const laterMs = Date.now() + 2 * 60 * 60 * 1000;
+    const validCheck = verifyQrPayload(mailQrPayload, ticketKey, laterMs);
+    assert.equal(validCheck.valid, true);
+    assert.equal(validCheck.isMailQr, true);
+    assert.equal(validCheck.windowIndex, 'MAIL');
+
+    const badCheck = verifyQrPayload(`CS2.${orderId}.MAIL.tamperedTagValue00`, ticketKey, laterMs);
+    assert.equal(badCheck.valid, false);
+    assert.equal(badCheck.reason, 'INVALID_SIGNATURE');
   });
 });

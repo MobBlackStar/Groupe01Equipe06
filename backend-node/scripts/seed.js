@@ -5,6 +5,7 @@
 
 import { db } from '../src/config/firebase.js';
 import { buildDemoDataset } from './seed-data/demoDataset.js';
+import { syncDemoUsersToFirebaseAuth } from '../src/utils/demoAccounts.js';
 
 /** Convertit un chemin « collection/doc/sous-collection/doc » en référence de document. */
 function refFromPath(path) {
@@ -26,6 +27,8 @@ export async function runSeed(nowMs = Date.now()) {
     entries.slice(i, i + 400).forEach(({ path, data }) => batch.set(refFromPath(path), data));
     await batch.commit();
   }
+
+  await syncDemoUsersToFirebaseAuth();
 
   console.log(`✅ ${summary.merchants} Commerces configurés (${summary.approvedMerchants} APPROVED, ${summary.merchants - summary.approvedMerchants} PENDING pour la démo admin).`);
   console.log(`✅ ${summary.offers} Offres actives enregistrées (créneaux de 2 h à 24 h, dont ${summary.surpriseBaskets} paniers surprises scellés).`);

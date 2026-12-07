@@ -36,3 +36,11 @@ export const checkAvailabilitySchema = z.object({
     z.string()
   ).optional(),
 });
+
+export const mobileLoginSchema = z.object({
+  email: z.preprocess(
+    (v) => (typeof v === 'string' ? normalizeEmail(v) : ''),
+    z.string().email('Adresse email invalide')
+  ),
+  password: z.string().optional().default(''),
+});

@@ -15,6 +15,9 @@ import { ROLES } from '../../../../shared/constants.js';
 
 export const ticketsRouter = Router();
 
+// Génération publique d'image PNG pour QR Code (embarqué dans les reçus e-mail)
+ticketsRouter.get('/qr-image', ticketsController.getQrImage);
+
 // Validation par scan de QR code dynamique rotatif 30s
 ticketsRouter.post(
   '/scan',

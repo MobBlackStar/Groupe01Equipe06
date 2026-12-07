@@ -156,6 +156,23 @@ describe('Unicité Email/Téléphone & Réinscription post-suppression', () => {
       assert.equal(healJson.available, true);
       assert.equal(healJson.emailTaken, false);
       assert.equal(fbAuth._memoryAuthRecords.has('orphan-uid-999'), false);
+
+      // 9. Connexion mobile de secours POST /auth/mobile-login pour Hanene Chamakhi + sync Firebase Auth
+      const { syncDemoUsersToFirebaseAuth } = await import('../src/utils/demoAccounts.js');
+      await syncDemoUsersToFirebaseAuth();
+      const haneneAuth = await fbAuth.getUserByEmail('hanene.chamakhi2022@gmail.com');
+      assert.equal(haneneAuth.email, 'hanene.chamakhi2022@gmail.com');
+
+      const mobRes = await fetch(`${baseUrl}/auth/mobile-login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'Hanene.chamakhi2022@gmail.com', password: 'any' }),
+      });
+      assert.equal(mobRes.status, 200);
+      const mobJson = await mobRes.json();
+      assert.equal(mobJson.user.email, 'hanene.chamakhi2022@gmail.com');
+      assert.equal(mobJson.user.ecoPoints, 140);
+      assert.equal(mobJson.token, 'test-token:student-hanene:STUDENT:hanene.chamakhi2022@gmail.com');
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }

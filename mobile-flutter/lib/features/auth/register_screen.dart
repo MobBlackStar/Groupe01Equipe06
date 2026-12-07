@@ -59,13 +59,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     try {
       final authService = Provider.of<AuthService>(context, listen: false);
-      final phone = _phoneController.text.trim();
+      final cleanPhone = Validators.normalizePhone(_phoneController.text);
       await authService.registerWithEmailAndPassword(
-        email: _emailController.text.trim(),
+        email: _emailController.text.trim().toLowerCase(),
         password: _passwordController.text,
         role: _selectedRole,
         displayName: _nameController.text.trim(),
-        phone: phone.isNotEmpty && phone != '+216' ? phone : null,
+        phone: cleanPhone,
         filiereId: _selectedRole == 'STUDENT' ? _selectedFiliere : null,
       );
 

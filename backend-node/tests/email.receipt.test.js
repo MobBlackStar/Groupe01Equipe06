@@ -86,6 +86,8 @@ describe('Service Reçu E-mail Griddle (SMTP Gmail & Résolution Dynamique)', ()
     assert.ok(html.includes('#DA0711'));
     assert.ok(html.includes('Commande confirmée'));
     assert.ok(!html.includes('[PAYÉ • KONNECT MODE TEST]'));
+    assert.ok(html.includes('/tickets/qr-image?payload='));
+    assert.ok(html.includes('alt="QR Code de Retrait"'));
     assert.ok(html.includes("merci d'avoir sauvé un panier anti-gaspi chez"));
     assert.ok(html.includes('#CS-991AB'));
     assert.ok(html.includes('1x Baguette Farcie Escalope'));
@@ -136,8 +138,12 @@ describe('Service Reçu E-mail Griddle (SMTP Gmail & Résolution Dynamique)', ()
     assert.equal(sentPayloads[0].subject, 'Confirmation de commande #CS-991AB — Munchies & Baguette Ali Trad');
     assert.ok(sentPayloads[0].text.includes('1x Baguette Farcie Escalope'));
     assert.ok(sentPayloads[0].html.includes('src="cid:mascot"'));
+    assert.ok(sentPayloads[0].html.includes('src="cid:qrcode"'));
     assert.ok(!sentPayloads[0].html.includes('vercel.app'));
     assert.equal(sentPayloads[0].attachments?.[0]?.cid, 'mascot');
+    assert.equal(sentPayloads[0].attachments?.[1]?.cid, 'qrcode');
+    assert.ok(Buffer.isBuffer(sentPayloads[0].attachments?.[1]?.content));
+    assert.equal(sentPayloads[0].attachments?.[1]?.content.subarray(0, 4).toString('hex'), '89504e47');
   });
 
   test('Tier 1 HTTPS MAIL_WEBHOOK_URL (port 443) envoie le JSON complet avec redirect: follow', async () => {
@@ -371,6 +377,13 @@ describe('Service Reçu E-mail Griddle (SMTP Gmail & Résolution Dynamique)', ()
       assert.equal(body.toEmail, 'feditouati11@gmail.com');
       assert.equal(typeof body.ok, 'boolean');
       assert.ok(body.config && typeof body.config.activeProvider === 'string');
+
+      const qrRes = await fetch(`${baseUrl}/tickets/qr-image?payload=${encodeURIComponent('CS2.test.MAIL.123')}`);
+      assert.equal(qrRes.status, 200);
+      assert.ok(String(qrRes.headers.get('content-type') || '').includes('image/png'));
+      assert.equal(qrRes.headers.get('cross-origin-resource-policy'), 'cross-origin');
+      const pngBytes = Buffer.from(await qrRes.arrayBuffer());
+      assert.equal(pngBytes.subarray(0, 4).toString('hex'), '89504e47');
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }

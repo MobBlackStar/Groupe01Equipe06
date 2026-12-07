@@ -452,6 +452,32 @@ export function createInMemoryAuth(db) {
       err.code = 'auth/user-not-found';
       throw err;
     },
+    async createUser({ uid, email, password, displayName, emailVerified }) {
+      const id = uid || `mem-auth-${Date.now()}`;
+      const record = {
+        uid: id,
+        email: String(email || '').trim().toLowerCase(),
+        password: password || '',
+        displayName: displayName || '',
+        emailVerified: Boolean(emailVerified),
+        customClaims: {},
+      };
+      memoryAuthRecords.set(id, record);
+      return { ...record };
+    },
+    async updateUser(uid, updates = {}) {
+      const existing = memoryAuthRecords.get(uid) || { uid };
+      const updated = {
+        ...existing,
+        ...(updates.email ? { email: String(updates.email).trim().toLowerCase() } : {}),
+        ...(updates.password ? { password: updates.password } : {}),
+        ...(updates.displayName !== undefined ? { displayName: updates.displayName } : {}),
+        ...(updates.emailVerified !== undefined ? { emailVerified: updates.emailVerified } : {}),
+        ...(updates.disabled !== undefined ? { disabled: updates.disabled } : {}),
+      };
+      memoryAuthRecords.set(uid, updated);
+      return { ...updated };
+    },
     async verifyIdToken(token, checkRevoked = false) {
       // Auth mémoire permissive = démo uniquement : jamais en production (sauf ALLOW_DEMO_TOKENS=true explicite)
       if (!demoTokensAllowed(process.env)) {

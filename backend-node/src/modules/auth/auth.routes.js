@@ -7,7 +7,7 @@ import { Router } from 'express';
 import { authController } from './auth.controller.js';
 import { authenticate } from '../../middleware/authenticate.js';
 import { validate } from '../../middleware/validate.js';
-import { registerProfileSchema, checkAvailabilitySchema } from './auth.schemas.js';
+import { registerProfileSchema, checkAvailabilitySchema, mobileLoginSchema } from './auth.schemas.js';
 
 export const authRouter = Router();
 
@@ -16,6 +16,13 @@ authRouter.post(
   '/check-availability',
   validate({ body: checkAvailabilitySchema }),
   authController.checkAvailability
+);
+
+// Connexion mobile de secours (synchronise Firebase Auth et délivre un jeton + profil)
+authRouter.post(
+  '/mobile-login',
+  validate({ body: mobileLoginSchema }),
+  authController.mobileLogin
 );
 
 // Inscription initiale et attribution de rôle
