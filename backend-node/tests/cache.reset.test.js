@@ -80,6 +80,18 @@ describe('Performance Backend — Cache 30s & Invalidation Automatique', () => {
       readCacheMiddleware(req, res, () => { nextCalled = true; });
       assert.equal(nextCalled, true);
       assert.equal(getReadCacheStats().size, 0);
+
+      for (const noStoreUrl of ['/api/v1/admin/users', '/api/v1/auth/check-availability']) {
+        const headers = {};
+        let passed = false;
+        readCacheMiddleware(
+          { method: 'GET', originalUrl: noStoreUrl, path: noStoreUrl },
+          { statusCode: 200, setHeader: (k, v) => { headers[k] = v; }, send: (b) => b },
+          () => { passed = true; }
+        );
+        assert.equal(passed, true);
+        assert.ok(String(headers['Cache-Control'] || '').includes('no-store'));
+      }
     } finally {
       process.env.NODE_ENV = originalNodeEnv;
       clearReadCache();

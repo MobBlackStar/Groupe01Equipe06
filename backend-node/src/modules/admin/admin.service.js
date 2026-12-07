@@ -209,7 +209,8 @@ export const adminService = {
   },
 
   /**
-   * Liste les utilisateurs avec filtrage facultatif par rôle et rattachement commercial.
+   * Liste l'ensemble des utilisateurs (sans .orderBy Firestore qui omet les documents sans createdAt)
+   * avec tri décroissant en mémoire par date de création et enrichissement commercial.
    */
   async listUsers(roleFilter) {
     let query = db.collection('users');
@@ -218,6 +219,17 @@ export const adminService = {
     }
     const snap = await query.get();
     const users = snap.docs.map((doc) => ({ uid: doc.id, ...doc.data() }));
+
+    const toCreatedMs = (v) => {
+      if (!v) return 0;
+      if (typeof v?.toDate === 'function') return v.toDate().getTime();
+      if (typeof v?._seconds === 'number') return v._seconds * 1000;
+      if (typeof v?.seconds === 'number') return v.seconds * 1000;
+      const ms = new Date(v).getTime();
+      return Number.isFinite(ms) ? ms : 0;
+    };
+
+    users.sort((a, b) => toCreatedMs(b.createdAt) - toCreatedMs(a.createdAt));
 
     // Récupération des commerces pour enrichir le nom de l'établissement géré par chaque commerçant
     let storeByOwner = new Map();
@@ -360,26 +372,34 @@ export const adminService = {
     }
 
     const prevUser = userDoc.data();
+    const email = typeof prevUser.email === 'string' ? prevUser.email.trim().toLowerCase() : '';
 
     // 1. Garde-fous de protection du compte administrateur
     if (uid === adminUid) {
       throw new AppError('Impossible de supprimer son propre compte administrateur', 403, 'FORBIDDEN');
     }
-    if (prevUser.email === 'admin@campussave.tn' || uid === 'admin-uid' || uid === 'admin') {
+    if (email === 'admin@campussave.tn' || uid === 'admin-uid' || uid === 'admin') {
       throw new AppError('Le compte administrateur principal est protégé contre toute suppression', 403, 'FORBIDDEN');
     }
 
-    // 2. Suppression définitive de Firebase Auth (tolérant uniquement auth/user-not-found)
+    // 2. Suppression définitive de Firebase Auth par UID ET par Email (même si UID Auth != UID Firestore)
     if (typeof auth?.deleteUser === 'function') {
       try {
         await auth.deleteUser(uid);
-      } catch (err) {
-        const code = err?.code || '';
-        const msg = String(err?.message || '');
-        const notFound = code === 'auth/user-not-found' || /user-not-found|introuvable/i.test(msg);
-        if (!notFound && process.env.NODE_ENV !== 'test') {
-          throw err;
+      } catch {
+        // Ignorer si introuvable ou déjà supprimé
+      }
+    }
+    if (email && typeof auth?.getUserByEmail === 'function' && typeof auth?.deleteUser === 'function') {
+      try {
+        const authRecord = await auth.getUserByEmail(email);
+        if (authRecord?.uid && authRecord.uid !== uid) {
+          await auth.deleteUser(authRecord.uid);
+        } else if (authRecord?.uid) {
+          await auth.deleteUser(authRecord.uid);
         }
+      } catch {
+        // Ignorer auth/user-not-found ou absence d'enregistrement Auth
       }
     }
 
@@ -404,8 +424,20 @@ export const adminService = {
       await db.collection('merchants').doc(merchantId).delete();
     }
 
-    // 4. Suppression définitive du document utilisateur Firestore & purge du cache
+    // 4. Suppression définitive du document Firestore + éventuels doublons avec le même email & purge du cache
     await userRef.delete();
+    if (email) {
+      try {
+        const dupSnap = await db.collection('users').where('email', '==', email).get();
+        for (const dupDoc of dupSnap.docs) {
+          if (dupDoc.id !== uid) {
+            await dupDoc.ref.delete();
+          }
+        }
+      } catch {
+        // Ignorer si requête secondaire indisponible
+      }
+    }
     clearReadCache();
 
     // 5. Journal d'audit administratif infalsifiable

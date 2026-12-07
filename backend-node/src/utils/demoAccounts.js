@@ -8,6 +8,7 @@ import { MERCHANT_STATUS } from '../../../shared/constants.js';
 /** Uids des comptes de démonstration (web + mobile). */
 export const DEMO_MERCHANT_UID = 'm-baguette';
 export const DEMO_STUDENT_UID = 'student-yassine';
+export const DEMO_HANENE_UID = 'student-hanene';
 export const DEMO_ADMIN_UID = 'admin-uid';
 
 const PREFERRED_DEMO_STORE_ID = 'merchant-baguette-baguette';
@@ -29,6 +30,31 @@ export const KNOWN_DEMO_USERS = {
     status: 'ACTIVE',
     unlockedRewards: [],
     stats: { ordersCompleted: 0, totalSpentMillimes: 0, totalSavedMillimes: 0, foodSavedGrams: 0, co2SavedGrams: 0, noShows: 0 },
+  },
+  [DEMO_HANENE_UID]: {
+    uid: DEMO_HANENE_UID,
+    email: 'hanene.chamakhi2022@gmail.com',
+    displayName: 'Hanene Chamakhi',
+    role: 'STUDENT',
+    filiereId: 'EBUSINESS_3A',
+    phone: '+21622888999',
+    ecoPoints: 140,
+    loyaltyTier: 'POUSSE',
+    nextRewardAt: 200,
+    totalMealsRescued: 7,
+    status: 'ACTIVE',
+    unlockedRewards: [
+      {
+        rewardId: 'rw_100_hanene',
+        milestone: 100,
+        type: 'PERCENT_OFF',
+        percentOff: 20,
+        maxDiscountMillimes: 2000,
+        description: 'Coupon Fidélité -20 %',
+        status: 'AVAILABLE',
+      },
+    ],
+    stats: { ordersCompleted: 6, totalSpentMillimes: 0, totalSavedMillimes: 0, foodSavedGrams: 0, co2SavedGrams: 0, noShows: 0 },
   },
   'student-demo-uid': {
     uid: 'student-demo-uid',
@@ -128,6 +154,11 @@ let demoStudentReady = false;
  * Crée le profil de l'étudiant démo s'il n'existe pas (les seeds ne contiennent que `student-demo-uid`).
  * Sans ce profil, un scan qui crédite des EcoPoints échouait en 500 (« No document to update »).
  */
+export async function ensureDemoUser(uid) {
+  if (!KNOWN_DEMO_USERS[uid]) return null;
+  return getOrProvisionDemoUser(uid);
+}
+
 export async function ensureDemoStudent() {
   if (demoStudentReady) return;
   await getOrProvisionDemoUser(DEMO_STUDENT_UID);

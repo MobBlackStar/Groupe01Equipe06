@@ -370,9 +370,10 @@ export const OFFER_TEMPLATES = RAW_OFFER_TEMPLATES.map((tpl) => ({
  */
 const OFFER_END_MINUTES = [120, 180, 300, 1440, 240, 1440, 150, 1200, 300, 1440, 210, 1440, 270, 1440, 180, 960, 1440, 135, 300, 1440, 200, 270, 1440, 360, 1440];
 
-/** Les 8 étudiants et le nombre de commandes finalisées de chacun (Yassine : 3 commandes = 90 EcoPoints, à 10 points du palier 100). */
+/** Les 9 étudiants (dont Hanene Chamakhi et Yassine à 90 EcoPoints, à 10 points du palier 100). */
 const STUDENT_PLAN = [
   { uid: 'student-yassine', email: 'etudiant@essect.u-tunis.tn', displayName: 'Yassine Trabelsi', phone: '+21698123456', filiereId: 'EBUSINESS_3A', orders: 3, welcomeCoupon: true },
+  { uid: 'student-hanene', email: 'hanene.chamakhi2022@gmail.com', displayName: 'Hanene Chamakhi', phone: '+21622888999', filiereId: 'EBUSINESS_3A', orders: 6, skipWelcomeBonus: true },
   { uid: 'student-sarah', email: 'sarah.mansour@essect.tn', displayName: 'Sarah Mansour', phone: '+21698123457', filiereId: 'EBUSINESS_3A', orders: 11 },
   { uid: 'student-ahmed', email: 'ahmed.bensalah@essect.tn', displayName: 'Ahmed Ben Salah', phone: '+21698123458', filiereId: 'FINANCE', orders: 8 },
   { uid: 'student-mariem', email: 'mariem.jaziri@essect.tn', displayName: 'Mariem Jaziri', phone: '+21698123459', filiereId: 'FINANCE', orders: 15 },
@@ -469,7 +470,9 @@ export function buildDemoDataset(nowMs = Date.now()) {
   const rewardsByStudent = new Map();
   for (const student of STUDENT_PLAN) {
     const own = orders.filter((o) => o.student.uid === student.uid).sort((a, b) => a.createdAtMs - b.createdAtMs);
-    own[0].points += WELCOME_BONUS_POINTS;
+    if (!student.skipWelcomeBonus) {
+      own[0].points += WELCOME_BONUS_POINTS;
+    }
     const totalPoints = sum(own, (o) => o.points);
     const milestones = Math.floor(totalPoints / 100);
     const rewards = [];

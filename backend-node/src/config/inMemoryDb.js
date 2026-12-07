@@ -429,7 +429,29 @@ export class InMemoryFirestore {
 }
 
 export function createInMemoryAuth(db) {
+  const memoryAuthRecords = new Map();
   return {
+    _memoryAuthRecords: memoryAuthRecords,
+    async getUserByEmail(email) {
+      const target = String(email || '').trim().toLowerCase();
+      for (const rec of memoryAuthRecords.values()) {
+        if ((rec.email || '').toLowerCase() === target) {
+          return { ...rec };
+        }
+      }
+      const err = new Error('There is no user record corresponding to the provided identifier.');
+      err.code = 'auth/user-not-found';
+      throw err;
+    },
+    async deleteUser(uid) {
+      if (memoryAuthRecords.has(uid)) {
+        memoryAuthRecords.delete(uid);
+        return;
+      }
+      const err = new Error('There is no user record corresponding to the provided identifier.');
+      err.code = 'auth/user-not-found';
+      throw err;
+    },
     async verifyIdToken(token, checkRevoked = false) {
       // Auth mémoire permissive = démo uniquement : jamais en production (sauf ALLOW_DEMO_TOKENS=true explicite)
       if (!demoTokensAllowed(process.env)) {

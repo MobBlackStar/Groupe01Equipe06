@@ -314,6 +314,9 @@ describe('Service Reçu E-mail Griddle (SMTP Gmail & Résolution Dynamique)', ()
       config: {
         NODE_ENV: 'production',
         MAIL_WEBHOOK_URL: 'https://script.google.com/macros/s/private/exec',
+        BREVO_API_KEY: '',
+        MAIL_USER: '',
+        MAIL_PASS: '',
       },
       fetchImpl: async () => new Response('<!doctype html><html><title>Sign in - Google Accounts</title></html>', { status: 200 }),
     });

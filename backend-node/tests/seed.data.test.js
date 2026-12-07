@@ -68,9 +68,9 @@ describe('Jour 8 — Intégrité des Données de Démonstration (Seed & Reset)',
     for (const o of surprises) assert.ok(doc(`offers/${o.id}/private/contents`)?.items?.length > 0, `contenu scellé manquant pour ${o.id}`);
   });
 
-  test('5. Les 8 étudiants couvrent les 5 filières et Yassine a 90 EcoPoints, des commandes et un coupon disponible', () => {
+  test('5. Les 9 étudiants couvrent les 5 filières, Yassine (90 pts) et Hanene Chamakhi (140 pts, coupon -20%) sont prêts', () => {
     const students = docs('users/').filter((u) => u.role === ROLES.STUDENT);
-    assert.equal(students.length, 8);
+    assert.equal(students.length, 9);
     for (const filiere of Object.values(FILIERES)) {
       assert.ok(students.some((s) => s.filiereId === filiere), `filière ${filiere} non couverte`);
     }
@@ -78,6 +78,15 @@ describe('Jour 8 — Intégrité des Données de Démonstration (Seed & Reset)',
     assert.equal(yassine.ecoPoints, 90);
     assert.ok(yassine.stats.ordersCompleted > 0 && yassine.stats.totalSavedMillimes > 0);
     assert.equal(yassine.unlockedRewards.filter((r) => r.status === 'AVAILABLE').length, 1);
+
+    const hanene = doc('users/student-hanene');
+    assert.equal(hanene.email, 'hanene.chamakhi2022@gmail.com');
+    assert.equal(hanene.displayName, 'Hanene Chamakhi');
+    assert.equal(hanene.ecoPoints, 140);
+    assert.equal(hanene.loyaltyTier, 'POUSSE');
+    assert.equal(hanene.nextRewardAt, 200);
+    assert.equal(hanene.totalMealsRescued, 7);
+    assert.equal(hanene.unlockedRewards.filter((r) => r.status === 'AVAILABLE').length, 1);
   });
 
   test('6. Compte administrateur, 14 jours d historique, impact global et filières initialisés', () => {

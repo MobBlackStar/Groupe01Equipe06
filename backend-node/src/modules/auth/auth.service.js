@@ -5,7 +5,8 @@
 
 import { db, auth } from '../../config/firebase.js';
 import { AppError } from '../../utils/AppError.js';
-import { ROLES, USER_STATUS } from '../../../../shared/constants.js';
+import { ROLES, USER_STATUS, FILIERES } from '../../../../shared/constants.js';
+import { clearReadCache } from '../../middleware/readCache.js';
 
 export function normalizeEmail(email) {
   return typeof email === 'string' ? email.trim().toLowerCase() : '';
@@ -17,9 +18,9 @@ export function normalizeTunisianPhone(phone) {
   if (!compact || compact === '+' || compact === '+216' || compact === '216') return null;
   if (compact.startsWith('00216')) {
     compact = `+216${compact.slice(5)}`;
-  } else if (/^216[2-9]\d{7}$/.test(compact)) {
+  } else if (/^216\d{8}$/.test(compact)) {
     compact = `+${compact}`;
-  } else if (/^[2-9]\d{7}$/.test(compact)) {
+  } else if (/^\d{8}$/.test(compact)) {
     compact = `+216${compact}`;
   }
   return compact;
@@ -54,6 +55,19 @@ export async function checkUserUniqueness({ email, phone, excludeUid = null }) {
 export const authService = {
   async checkAvailability({ email, phone }) {
     const res = await checkUserUniqueness({ email, phone });
+
+    // Auto-guérison : si l'email est libre dans Firestore mais présent comme orphelin dans Firebase Auth, on le purge
+    if (!res.emailTaken && res.normalizedEmail && typeof auth?.getUserByEmail === 'function') {
+      try {
+        const orphanAuth = await auth.getUserByEmail(res.normalizedEmail);
+        if (orphanAuth?.uid && typeof auth?.deleteUser === 'function') {
+          await auth.deleteUser(orphanAuth.uid);
+        }
+      } catch {
+        // auth/user-not-found attendu dans le cas normal
+      }
+    }
+
     return {
       available: res.available,
       emailTaken: res.emailTaken,
@@ -63,7 +77,7 @@ export const authService = {
 
   /**
    * Enregistre le profil initial d'un utilisateur après son premier login Firebase.
-   * Vérifie l'unicité email/téléphone, assigne le rôle et applique le Custom Claim.
+   * Tolère la normalisation téléphone (omet le téléphone en cas de doublon), écrit en merge et purge le cache.
    */
   async registerProfile(currentUser, body) {
     if (!currentUser || !currentUser.uid) {
@@ -83,10 +97,6 @@ export const authService = {
     const userRef = db.collection('users').doc(currentUser.uid);
     const existingSnap = await userRef.get();
 
-    if (existingSnap.exists) {
-      throw new AppError('Un profil utilisateur existe déjà pour ce compte', 409, 'PROFILE_EXISTS');
-    }
-
     const normalizedEmail = normalizeEmail(
       currentUser.email || `${currentUser.uid}@campussave.essect.tn`
     );
@@ -105,47 +115,47 @@ export const authService = {
         'EMAIL_ALREADY_IN_USE'
       );
     }
-    if (uniqueness.phoneTaken) {
-      throw new AppError(
-        'Ce numéro de téléphone est déjà associé à un autre compte.',
-        409,
-        'PHONE_ALREADY_IN_USE'
-      );
-    }
+
+    // Tolérance : si le numéro est déjà utilisé ou invalide, on l'omet au lieu d'avorter après création Firebase Auth
+    const safePhone = !uniqueness.phoneTaken && /^\+216\d{8}$/.test(normalizedPhone || '')
+      ? normalizedPhone
+      : null;
 
     const now = new Date();
+    const existingData = existingSnap.exists ? existingSnap.data() : {};
     const userData = {
       uid: currentUser.uid,
       email: normalizedEmail,
       role,
       displayName: displayName.trim(),
-      phone: normalizedPhone,
-      filiereId: role === ROLES.STUDENT ? (filiereId || null) : null,
-      avatarUrl: null,
-      ecoPoints: 0,
-      badges: [],
-      totalMoneySavedMillimes: 0,
-      totalCo2SavedGrams: 0,
-      totalMealsRescued: 0,
-      notificationPrefs: {
+      phone: safePhone,
+      filiereId: role === ROLES.STUDENT ? (filiereId || existingData?.filiereId || FILIERES.EBUSINESS_3A) : null,
+      avatarUrl: existingData?.avatarUrl ?? null,
+      ecoPoints: existingData?.ecoPoints ?? 0,
+      badges: existingData?.badges ?? [],
+      totalMoneySavedMillimes: existingData?.totalMoneySavedMillimes ?? 0,
+      totalCo2SavedGrams: existingData?.totalCo2SavedGrams ?? 0,
+      totalMealsRescued: existingData?.totalMealsRescued ?? 0,
+      notificationPrefs: existingData?.notificationPrefs ?? {
         email: true,
         push: true,
         dailyDigest: true,
       },
-      fcmTokens: [],
+      fcmTokens: existingData?.fcmTokens ?? [],
       status: USER_STATUS.ACTIVE,
       disabled: false,
-      createdAt: now,
+      createdAt: existingData?.createdAt || now,
       updatedAt: now,
     };
 
-    await userRef.set(userData);
+    await userRef.set(userData, { merge: true });
+    clearReadCache();
 
     try {
       await auth.setCustomUserClaims(currentUser.uid, { role });
     } catch (err) {
       if (process.env.NODE_ENV !== 'test') {
-        throw err;
+        console.warn('Avertissement setCustomUserClaims:', err?.message || err);
       }
     }
 

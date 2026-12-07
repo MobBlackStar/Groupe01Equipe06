@@ -172,4 +172,27 @@ describe('Gestion Administrateur des Utilisateurs (Modifier & Supprimer)', () =>
       (err) => err.statusCode === 403 && err.code === 'FORBIDDEN'
     );
   });
+
+  test('adminService.deleteUser purge aussi Auth par email (UID différent) et listUsers inclut les docs sans createdAt', async () => {
+    const { auth: fbAuth } = await import('../src/config/firebase.js');
+    const docUid = 'user-no-createdat-01';
+    const mismatchAuthUid = 'firebase-auth-different-uid';
+    const targetEmail = 'mismatch.delete@essect.u-tunis.tn';
+
+    await db.collection('users').doc(docUid).set({
+      uid: docUid,
+      email: targetEmail,
+      displayName: 'Sans Date Création',
+      role: ROLES.STUDENT,
+      status: 'ACTIVE',
+    });
+    fbAuth._memoryAuthRecords.set(mismatchAuthUid, { uid: mismatchAuthUid, email: targetEmail });
+
+    const listedBefore = await adminService.listUsers();
+    assert.ok(listedBefore.users.some((u) => u.uid === docUid), 'listUsers doit inclure les utilisateurs sans createdAt');
+
+    const res = await adminService.deleteUser(docUid, adminUid);
+    assert.equal(res.ok, true);
+    assert.equal(fbAuth._memoryAuthRecords.has(mismatchAuthUid), false, 'Firebase Auth doit être purgé par email même si UID diffère');
+  });
 });

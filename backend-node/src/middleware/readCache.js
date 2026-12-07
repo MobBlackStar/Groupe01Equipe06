@@ -29,6 +29,8 @@ const NO_STORE_PREFIXES = [
   '/api/v1/orders',
   '/api/v1/merchants/me',
   '/api/v1/users/me',
+  '/api/v1/admin',
+  '/api/v1/auth',
 ];
 
 const CACHE_TTL_MS = 30 * 1000; // 30 secondes

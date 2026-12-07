@@ -6,7 +6,7 @@
 import { auth, db } from '../config/firebase.js';
 import { AppError } from '../utils/AppError.js';
 import { env } from '../config/env.js';
-import { demoTokensAllowed, ensureDemoStudent, DEMO_STUDENT_UID } from '../utils/demoAccounts.js';
+import { demoTokensAllowed, ensureDemoStudent, ensureDemoUser, KNOWN_DEMO_USERS, DEMO_STUDENT_UID, DEMO_HANENE_UID } from '../utils/demoAccounts.js';
 
 export async function authenticate(req, _res, next) {
   try {
@@ -47,6 +47,10 @@ export async function authenticate(req, _res, next) {
           uid = 'm-baguette';
           role = 'MERCHANT';
           email = 'commercant@baguette.tn';
+        } else if (lower.includes('hanene')) {
+          uid = DEMO_HANENE_UID;
+          role = 'STUDENT';
+          email = 'hanene.chamakhi2022@gmail.com';
         } else {
           uid = 'student-yassine';
           role = 'STUDENT';
@@ -56,12 +60,13 @@ export async function authenticate(req, _res, next) {
 
       req.user = {
         uid,
-        email,
+        email: typeof email === 'string' ? email.trim().toLowerCase() : email,
         role: role === 'NONE' ? null : role,
         email_verified: true,
       };
-      // Le profil de l'étudiant démo est créé à la volée (le seed contient aussi `student-yassine`)
+      // Provisionner automatiquement les profils démo (Yassine & Hanene Chamakhi)
       if (uid === DEMO_STUDENT_UID) await ensureDemoStudent();
+      else if (KNOWN_DEMO_USERS[uid]) await ensureDemoUser(uid);
 
       return next();
     }

@@ -137,13 +137,21 @@ export function AuthProvider({ children }) {
       } catch {}
     }
     const key = String(typeOrRole || 'student').toLowerCase();
-    const normalizedKey = key.includes('merchant') ? 'merchant' : (key.includes('admin') ? 'admin' : 'student');
+    const normalizedKey = key.includes('hanene')
+      ? 'hanene'
+      : key.includes('merchant')
+      ? 'merchant'
+      : key.includes('admin')
+      ? 'admin'
+      : 'student';
     const demo = demoAccounts[normalizedKey] || demoAccounts.student;
 
     let token = 'test-token:student-yassine:STUDENT:etudiant@essect.u-tunis.tn';
     let merchantData = null;
 
-    if (demo.role === ROLES.MERCHANT) {
+    if (normalizedKey === 'hanene') {
+      token = 'test-token:student-hanene:STUDENT:hanene.chamakhi2022@gmail.com';
+    } else if (demo.role === ROLES.MERCHANT) {
       token = 'test-token:m-baguette:MERCHANT:commercant@baguette.tn';
       merchantData = {
         id: demo.merchantId || 'merchant-baguette-baguette',
@@ -165,12 +173,12 @@ export function AuthProvider({ children }) {
       merchantId: demo.merchantId || null,
       filiereId: demo.filiereId || null,
       phone: demo.phone || '+21698000000',
-      ecoPoints: demo.ecoPoints || 90,
+      ecoPoints: demo.ecoPoints ?? 90,
       loyaltyTier: demo.loyaltyTier || 'GRAINE',
-      nextRewardAt: demo.nextRewardAt || 100,
-      totalMoneySavedMillimes: demo.totalMoneySavedMillimes || 18000,
-      totalCo2SavedGrams: demo.totalCo2SavedGrams || 4000,
-      totalMealsRescued: demo.totalMealsRescued || 4,
+      nextRewardAt: demo.nextRewardAt ?? 100,
+      totalMoneySavedMillimes: demo.totalMoneySavedMillimes ?? 18000,
+      totalCo2SavedGrams: demo.totalCo2SavedGrams ?? 4000,
+      totalMealsRescued: demo.totalMealsRescued ?? 4,
       unlockedRewards: demo.unlockedRewards || [],
     };
 
@@ -199,13 +207,16 @@ export function AuthProvider({ children }) {
    */
   const login = useCallback(async (email, password) => {
     setError(null);
+    const cleanEmail = String(email || '').trim().toLowerCase();
     localStorage.setItem('campussave_auth_mode', 'REAL');
     setAuthMode('REAL');
     localStorage.removeItem('campussave_demo_session');
     localStorage.removeItem('campussave_token');
 
-    // Vérification rapide d'un compte de démo reconnu
-    const foundDemoKey = Object.keys(demoAccounts).find((k) => demoAccounts[k].email === email);
+    // Vérification rapide insensible à la casse d'un compte connu / professeur ESSECT
+    const foundDemoKey = Object.keys(demoAccounts).find(
+      (k) => String(demoAccounts[k].email || '').trim().toLowerCase() === cleanEmail
+    );
 
     if (!auth || !isFirebaseConfigured) {
       if (foundDemoKey) {
@@ -213,8 +224,8 @@ export function AuthProvider({ children }) {
       }
       const fallbackProfile = {
         uid: `demo-user-${Date.now()}`,
-        email,
-        displayName: email.split('@')[0],
+        email: cleanEmail,
+        displayName: cleanEmail.split('@')[0],
         role: ROLES.STUDENT,
         filiereId: 'EBUSINESS_3A',
         ecoPoints: 90,
@@ -234,7 +245,7 @@ export function AuthProvider({ children }) {
     }
 
     try {
-      const res = await signInWithEmailAndPassword(auth, email, password);
+      const res = await signInWithEmailAndPassword(auth, cleanEmail, password);
       return res;
     } catch (err) {
       if (foundDemoKey) {
@@ -244,6 +255,20 @@ export function AuthProvider({ children }) {
       throw err;
     }
   }, [loginDemo]);
+
+  /**
+   * Activation d'une session hybride si l'auth Firebase client bloque (auto-récupération inscription)
+   */
+  const activateHybridSession = useCallback((userProfile, token) => {
+    localStorage.setItem('campussave_auth_mode', 'DEMO');
+    localStorage.setItem('campussave_token', token);
+    localStorage.setItem('campussave_demo_session', JSON.stringify({ ...userProfile, token }));
+    setAuthMode('DEMO');
+    setUser({ uid: userProfile.uid, email: userProfile.email, displayName: userProfile.displayName });
+    setProfile(userProfile);
+    setRole(userProfile.role);
+    setLoading(false);
+  }, []);
 
   /**
    * Inscription Firebase Auth complète
@@ -449,6 +474,7 @@ export function AuthProvider({ children }) {
     switchRole,
     switchToRealMode,
     switchToDemoMode,
+    activateHybridSession,
     logout,
     refreshProfile,
     updateProfile,

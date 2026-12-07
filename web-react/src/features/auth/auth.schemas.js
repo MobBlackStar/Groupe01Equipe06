@@ -48,12 +48,21 @@ export const registerSchema = z
       .string()
       .min(8, 'Le mot de passe doit comporter au moins 8 caractères')
       .regex(/\d/, 'Le mot de passe doit contenir au moins un chiffre (0-9)'),
-    phone: z
-      .string()
-      .regex(
-        TUNISIAN_PHONE_REGEX,
-        'Numéro tunisien invalide (ex: +21698123456 ou +21622123456)'
-      ),
+    phone: z.preprocess(
+      (v) => {
+        if (v === null || v === undefined) return null;
+        let s = String(v).replace(/[\s\-().]/g, '').trim();
+        if (!s || s === '+' || s === '+216' || s === '216') return null;
+        if (s.startsWith('00216')) s = `+216${s.slice(5)}`;
+        else if (/^216\d{8}$/.test(s)) s = `+${s}`;
+        else if (/^\d{8}$/.test(s)) s = `+216${s}`;
+        return s;
+      },
+      z.union([
+        z.string().regex(/^\+216\d{8}$/, 'Numéro tunisien invalide (ex: +21698123456 ou 22123456)'),
+        z.null(),
+      ])
+    ).optional(),
     filiereId: z
       .enum([
         FILIERES.EBUSINESS_3A,

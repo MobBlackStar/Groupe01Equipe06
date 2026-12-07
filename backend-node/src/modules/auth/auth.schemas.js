@@ -11,17 +11,19 @@ export const registerProfileSchema = z.object({
   role: z.enum([ROLES.STUDENT, ROLES.MERCHANT]),
   displayName: z.string().min(2).max(60),
   phone: z.preprocess(
-    (v) => (v === '' || v === null || v === undefined ? null : normalizeTunisianPhone(v)),
+    (v) => {
+      const normalized = normalizeTunisianPhone(v);
+      return /^\+216\d{8}$/.test(normalized || '') ? normalized : null;
+    },
     z.union([
-      z.string().regex(/^\+216[2-9]\d{7}$/, 'Numéro tunisien invalide (+216XXXXXXXX)'),
+      z.string().regex(/^\+216\d{8}$/, 'Numéro tunisien invalide (+216XXXXXXXX)'),
       z.null(),
     ])
   ).optional(),
-  filiereId: z.union([
-    z.nativeEnum(FILIERES),
-    z.literal(''),
-    z.null(),
-  ]).optional(),
+  filiereId: z.preprocess(
+    (v) => (v === '' || v === null || v === undefined ? null : v),
+    z.union([z.nativeEnum(FILIERES), z.null()])
+  ).optional(),
 });
 
 export const checkAvailabilitySchema = z.object({

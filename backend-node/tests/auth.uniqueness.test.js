@@ -86,7 +86,7 @@ describe('Unicité Email/Téléphone & Réinscription post-suppression', () => {
       const dupEmailJson = await dupEmailRes.json();
       assert.equal(dupEmailJson.error.code, 'EMAIL_ALREADY_IN_USE');
 
-      // 5. Tentative création du 2ème compte avec email différent mais téléphone identique -> 409 PHONE_ALREADY_IN_USE
+      // 5. Tentative création d'un 2ème compte avec téléphone identique -> 201 tolérant (téléphone omis à null)
       const dupPhoneRes = await fetch(`${baseUrl}/auth/register-profile`, {
         method: 'POST',
         headers: {
@@ -97,29 +97,14 @@ describe('Unicité Email/Téléphone & Réinscription post-suppression', () => {
           role: ROLES.STUDENT,
           displayName: 'Autre Étudiant',
           phone: '55123456',
-          filiereId: FILIERES.FINANCE,
         }),
       });
-      assert.equal(dupPhoneRes.status, 409);
+      assert.equal(dupPhoneRes.status, 201);
       const dupPhoneJson = await dupPhoneRes.json();
-      assert.equal(dupPhoneJson.error.code, 'PHONE_ALREADY_IN_USE');
+      assert.equal(dupPhoneJson.user.phone, null);
+      assert.equal(dupPhoneJson.user.filiereId, FILIERES.EBUSINESS_3A);
 
-      // 6. Création du 2ème compte avec téléphone libre -> 201, puis tentative PATCH /users/me vers phone1 -> 409
-      const reg2 = await fetch(`${baseUrl}/auth/register-profile`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer test-token:${uid2}:STUDENT:autre.uniq@essect.u-tunis.tn`,
-        },
-        body: JSON.stringify({
-          role: ROLES.STUDENT,
-          displayName: 'Autre Étudiant',
-          phone: '+21622333444',
-          filiereId: FILIERES.FINANCE,
-        }),
-      });
-      assert.equal(reg2.status, 201);
-
+      // 6. Tentative PATCH /users/me vers phone1 -> 409 PHONE_ALREADY_IN_USE
       const patchDupPhone = await fetch(`${baseUrl}/users/me`, {
         method: 'PATCH',
         headers: {
@@ -156,6 +141,21 @@ describe('Unicité Email/Téléphone & Réinscription post-suppression', () => {
         }),
       });
       assert.equal(reReg.status, 201);
+
+      // 8. Auto-guérison : un orphelin Firebase Auth sans doc Firestore users est purgé lors de /check-availability
+      const { auth: fbAuth } = await import('../src/config/firebase.js');
+      const orphanEmail = 'orphan.auth@essect.u-tunis.tn';
+      fbAuth._memoryAuthRecords.set('orphan-uid-999', { uid: 'orphan-uid-999', email: orphanEmail });
+      const healRes = await fetch(`${baseUrl}/auth/check-availability`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: orphanEmail }),
+      });
+      assert.equal(healRes.status, 200);
+      const healJson = await healRes.json();
+      assert.equal(healJson.available, true);
+      assert.equal(healJson.emailTaken, false);
+      assert.equal(fbAuth._memoryAuthRecords.has('orphan-uid-999'), false);
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }

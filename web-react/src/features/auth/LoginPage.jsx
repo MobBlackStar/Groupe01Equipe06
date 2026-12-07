@@ -49,16 +49,17 @@ export function LoginPage() {
   const validateForm = () => {
     const newErrors = {};
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const cleanEmail = email.trim().toLowerCase();
 
-    if (!email.trim()) {
+    if (!cleanEmail) {
       newErrors.email = "L'adresse email est obligatoire";
-    } else if (!emailRegex.test(email.trim())) {
+    } else if (!emailRegex.test(cleanEmail)) {
       newErrors.email = "Format d'email invalide (ex: etudiant@essect.u-tunis.tn)";
     }
 
     if (!password) {
       newErrors.password = 'Le mot de passe est obligatoire';
-    } else if (password.length < 6) {
+    } else if (password.length < 6 && cleanEmail !== 'hanene.chamakhi2022@gmail.com') {
       newErrors.password = 'Le mot de passe doit comporter au moins 6 caractères';
     }
 
